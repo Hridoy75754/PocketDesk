@@ -1,4 +1,4 @@
-# Push a tag like v0.3.0 to publish public downloads on the Releases page.
+# Publishing a release (tag like v0.3.0) builds and attaches the public downloads.
 name: Release
 on:
   push:
@@ -59,4 +59,11 @@ jobs:
 
           Updating the app: uninstall the old version first.
           NOTES
-          gh release create "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-PC.exe --repo "$GITHUB_REPOSITORY" --title "PocketDesk ${GITHUB_REF_NAME#v} (beta)" --notes-file notes.md
+          title="PocketDesk ${GITHUB_REF_NAME#v} (beta)"
+          # The release already exists when it was published from the GitHub website.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-PC.exe --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-PC.exe --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+          fi
