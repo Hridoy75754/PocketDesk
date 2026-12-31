@@ -1,5 +1,5 @@
 # Android app
 
-First version: connect by IP, pair, and type with the phone's own keyboard. No mouse or full design yet. **Untested on a real device.**
+Connect, pair, mouse screen and typing with the phone keyboard. **Untested on a real device.** "PC ছাড়া ডিজাইন দেখুন" opens the screens without a PC.
 
-Download `PocketDesk-apk` from the latest successful Actions run. It is a debug build with a new signing key on each run, so uninstall the old one before installing a newer one.
+Download `PocketDesk-apk` from the latest successful Actions run. Debug builds use a new signing key each run, so uninstall the old one first.

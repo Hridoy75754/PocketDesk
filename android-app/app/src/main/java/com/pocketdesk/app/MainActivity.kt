@@ -1,6 +1,18 @@
 package com.pocketdesk.app
 
 import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,10 +51,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 
 private val colors = darkColorScheme(
-    primary = Color(0xFF4F7CFF),
-    secondaryContainer = Color(0xFF3B2A6E),
-    background = Color(0xFF070B18),
-    surface = Color(0xFF070B18),
+    primary = Blue,
+    secondary = Violet,
+    secondaryContainer = Color(0xFF2A2154),
+    onSecondaryContainer = Color(0xFFE6DEFF),
+    background = Night,
+    surface = Night,
 )
 
 class MainActivity : ComponentActivity() {
@@ -53,29 +67,107 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = colors) {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize()) { App(connection) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun App(connection: Connection) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var preview by rememberSaveable { mutableStateOf(false) }
+    val state = connection.state
+    val connected = state == State.Connected
+    LaunchedEffect(connected) { if (connected) preview = false }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF121B3D), Night, Night)))
+            .safeDrawingPadding()
+            .imePadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Header(connection, connected, preview) {
+            if (preview) preview = false else connection.disconnect()
+        }
+        if (connection.message.isNotEmpty()) Text(connection.message)
+
+        if (connected || preview) {
+            Tabs(tab) { tab = it }
+            Column(Modifier.weight(1f)) {
+                if (tab == 0) {
+                    MouseScreen(connection)
+                } else {
                     Column(
-                        Modifier
-                            .safeDrawingPadding()
-                            .imePadding()
-                            .verticalScroll(rememberScrollState())
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Text("PocketDesk", style = MaterialTheme.typography.headlineMedium)
-                        if (connection.message.isNotEmpty()) Text(connection.message)
-                        when (val state = connection.state) {
-                            State.Idle -> Find(connection)
-                            State.Connecting -> {
-                                Text("কানেক্ট হচ্ছে…")
-                                TextButton(onClick = connection::disconnect) { Text("বন্ধ করুন") }
-                            }
-                            is State.Verify -> Verify(connection, state)
-                            State.Connected -> Typing(connection)
-                        }
-                    }
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { Typing(connection) }
                 }
             }
+        } else {
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                when (state) {
+                    State.Idle -> {
+                        Find(connection)
+                        TextButton(onClick = { preview = true }) { Text("PC ছাড়া ডিজাইন দেখুন") }
+                    }
+                    State.Connecting -> {
+                        Text("কানেক্ট হচ্ছে…")
+                        TextButton(onClick = connection::disconnect) { Text("বন্ধ করুন") }
+                    }
+                    is State.Verify -> Verify(connection, state)
+                    State.Connected -> Unit
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(connection: Connection, connected: Boolean, preview: Boolean, onClose: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("PocketDesk", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(8.dp).background(if (connected) Color(0xFF35E0A1) else Color(0xFF7A83A6), CircleShape))
+                Text(
+                    when {
+                        connected -> "কানেক্টেড" + (connection.latency?.let { " • $it ms" } ?: "")
+                        preview -> "প্রিভিউ, PC-তে কিছু যাবে না"
+                        else -> "কানেক্ট নেই"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (connected || preview) TextButton(onClick = onClose) { Text(if (preview) "বন্ধ" else "Disconnect") }
+    }
+}
+
+@Composable
+private fun Tabs(selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF111833), RoundedCornerShape(20.dp)).padding(4.dp),
+    ) {
+        listOf("মাউস", "কিবোর্ড").forEachIndexed { index, label ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (index == selected) Brush.horizontalGradient(listOf(Blue, Violet))
+                        else SolidColor(Color.Transparent),
+                    )
+                    .clickable { onSelect(index) }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, fontWeight = FontWeight.SemiBold) }
         }
     }
 }
@@ -124,6 +216,11 @@ private fun Typing(connection: Connection) {
     var field by remember { mutableStateOf(TextFieldValue()) }
     val sync = remember { TextSync() }
 
+    // Do not lose a half-composed word when the user switches to the mouse.
+    DisposableEffect(Unit) {
+        onDispose { connection.apply(sync.flush(field.text)) }
+    }
+
     LaunchedEffect(connection.session) {
         sync.reset()
         field = TextFieldValue()
@@ -137,7 +234,6 @@ private fun Typing(connection: Connection) {
         connection.key(key, ctrl)
     }
 
-    Text("কানেক্টেড" + (connection.latency?.let { " • round trip $it ms" } ?: ""))
     OutlinedTextField(
         value = field,
         onValueChange = {
@@ -160,5 +256,4 @@ private fun Typing(connection: Connection) {
     Keys("Enter" to { press("enter") }, "⌫" to { press("backspace") })
     Keys("←" to { press("left") }, "↑" to { press("up") }, "↓" to { press("down") }, "→" to { press("right") })
     Keys("Copy" to { press("c", true) }, "Paste" to { press("v", true) })
-    TextButton(onClick = connection::disconnect) { Text("Disconnect") }
 }

@@ -182,6 +182,9 @@ class Connection(app: Application) : AndroidViewModel(app) {
 
     private fun connected() {
         retryMs = 500
+        pendingX = 0f
+        pendingY = 0f
+        flushScheduled = false
         message = ""
         session++
         state = State.Connected
@@ -192,6 +195,8 @@ class Connection(app: Application) : AndroidViewModel(app) {
     /** Reconnects to a trusted PC with exponential backoff. */
     private fun lost() {
         main.removeCallbacks(pinger)
+        main.removeCallbacks(flushMoves)
+        flushScheduled = false
         latency = null
         val trusted = store.load()
         val mine = ++attempt
@@ -210,6 +215,7 @@ class Connection(app: Application) : AndroidViewModel(app) {
     fun disconnect() {
         attempt++
         main.removeCallbacksAndMessages(null)
+        flushScheduled = false
         socket?.close(1000, null)
         socket = null
         latency = null
@@ -232,6 +238,43 @@ class Connection(app: Application) : AndroidViewModel(app) {
             is Edit.Backspace -> repeat(edit.count) { key("backspace") }
             is Edit.Insert -> send(JSONObject().put("t", "text").put("seq", ++sequence).put("s", edit.text))
         }
+    }
+
+    private var pendingX = 0f
+    private var pendingY = 0f
+    private var flushScheduled = false
+    private val flushMoves = Runnable {
+        flushScheduled = false
+        flush()
+    }
+
+    /** Movement is merged for 8 ms; fractions are carried to the next message. */
+    fun move(dx: Float, dy: Float) {
+        pendingX += dx
+        pendingY += dy
+        if (!flushScheduled) {
+            flushScheduled = true
+            main.postDelayed(flushMoves, 8)
+        }
+    }
+
+    private fun flush() {
+        val x = pendingX.toInt()
+        val y = pendingY.toInt()
+        if (x == 0 && y == 0) return
+        pendingX -= x
+        pendingY -= y
+        send(JSONObject().put("t", "move").put("dx", x).put("dy", y))
+    }
+
+    fun button(name: String, down: Boolean) {
+        flush()
+        send(JSONObject().put("t", "button").put("b", name).put("down", down))
+    }
+
+    fun scroll(dx: Int, dy: Int) {
+        flush()
+        if (dx != 0 || dy != 0) send(JSONObject().put("t", "scroll").put("dx", dx).put("dy", dy))
     }
 
     fun key(name: String, ctrl: Boolean = false) {
