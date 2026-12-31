@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Receiver.App/Receiver.App.csproj" />
+  <Project Path="Receiver.Core/Receiver.Core.csproj" />
+  <Project Path="Receiver.Input/Receiver.Input.csproj" />
+  <Project Path="Receiver.Server/Receiver.Server.csproj" />
+  <Project Path="Receiver.Tests/Receiver.Tests.csproj" />
+</Solution>

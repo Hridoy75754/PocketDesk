@@ -36,8 +36,8 @@ See [`shared/protocol.md`](../shared/protocol.md). Versioned JSON messages for v
 - Windows pointer speed and acceleration affect relative movement; sensitivity must be tuned with that in mind.
 
 ## Text pipeline
-- **Default: send committed text.** Composing text stays visible on the phone and is sent when the IME commits it. This avoids rewriting half-formed Bengali words on the PC.
-- **Optional live mode:** send diffs while composing. Experimental, because Backspace removes a whole grapheme in some Windows apps and a single code point in others.
+- **Live typing (owner's choice):** every change in the phone field is sent at once, including the composing word. Corrections become Backspace and retype.
+- Risk to verify: Backspace removes a whole grapheme in some Windows apps and a single code point in others.
 - Primary insertion: `SendInput` with `KEYEVENTF_UNICODE`, one event pair per UTF-16 code unit, surrogate halves kept in one batch.
 - Fallback per app: clipboard paste, off by default, restoring the previous plain-text clipboard. Rich clipboard content may not be restorable.
 - Enter, Backspace, arrows, Ctrl+C/V are sent as key commands.
@@ -75,6 +75,6 @@ Turn on USB tethering on the phone; Windows gets a network adapter and the same 
 Report median and 95th percentile per transport, with device and network noted.
 
 ## Open decisions for review
-1. Committed-text default, or live typing by default?
+1. Decided: live typing.
 2. Run the receiver non-elevated (recommended), accepting the administrator-app limit?
 3. Installer: Inno Setup (proposed).

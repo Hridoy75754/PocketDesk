@@ -1,0 +1,287 @@
+package com.pocketdesk.app
+
+import android.annotation.SuppressLint
+import android.app.Application
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509TrustManager
+import kotlin.concurrent.thread
+
+private const val PORT = 47800
+
+sealed interface State {
+    data object Idle : State
+    data object Connecting : State
+    data class Verify(val host: String, val fingerprint: String) : State
+    data object Connected : State
+}
+
+private fun fingerprintOf(cert: X509Certificate): String =
+    MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02X".format(it) }
+
+/** Accepts exactly one certificate: the one the user confirmed. */
+@SuppressLint("CustomX509TrustManager")
+private class Pinned(private val expected: String?, private val seen: (String) -> Unit = {}) : X509TrustManager {
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+        val actual = fingerprintOf(chain[0])
+        seen(actual)
+        if (actual != expected) throw CertificateException("Unknown PC certificate")
+    }
+
+    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
+        throw CertificateException()
+
+    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+}
+
+private fun tls(trust: X509TrustManager): SSLContext =
+    SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+
+class Connection(app: Application) : AndroidViewModel(app) {
+    private val store = Store(app)
+    private val main = Handler(Looper.getMainLooper())
+    private var socket: WebSocket? = null
+    private var attempt = 0
+    private var sequence = 0
+    private var retryMs = 500L
+
+    var state by mutableStateOf<State>(State.Idle)
+        private set
+    var message by mutableStateOf("")
+        private set
+    var latency by mutableStateOf<Long?>(null)
+        private set
+    /** Changes on every successful connection so the text field can start clean. */
+    var session by mutableIntStateOf(0)
+        private set
+    var savedHost by mutableStateOf(store.load()?.host)
+        private set
+
+    private val pinger = object : Runnable {
+        override fun run() {
+            send(JSONObject().put("t", "ping").put("id", SystemClock.elapsedRealtime()))
+            main.postDelayed(this, 2000)
+        }
+    }
+
+    init {
+        store.load()?.let { open(it, null) }
+    }
+
+    /** First contact: read the certificate fingerprint without sending any data. */
+    fun find(host: String) {
+        disconnect()
+        val trusted = store.load()
+        if (trusted != null && trusted.host == host) return open(trusted, null)
+        state = State.Connecting
+        val mine = attempt
+        thread {
+            var found: String? = null
+            runCatching {
+                Socket().use { raw ->
+                    raw.connect(InetSocketAddress(host, PORT), 5000)
+                    raw.soTimeout = 5000
+                    val secure = tls(Pinned(null) { found = it })
+                        .socketFactory.createSocket(raw, host, PORT, true) as SSLSocket
+                    secure.startHandshake()
+                }
+            }
+            main.post {
+                if (mine != attempt) return@post
+                val fingerprint = found
+                if (fingerprint != null) {
+                    message = ""
+                    state = State.Verify(host, fingerprint)
+                } else {
+                    message = "PC পাওয়া যায়নি। IP, network ও firewall দেখুন।"
+                    state = State.Idle
+                }
+            }
+        }
+    }
+
+    fun pair(host: String, fingerprint: String, code: String) =
+        open(TrustedPc(host, fingerprint, "", ""), code)
+
+    private fun open(pc: TrustedPc, code: String?) {
+        socket?.cancel()
+        val mine = ++attempt
+        state = State.Connecting
+        val trust = Pinned(pc.fingerprint)
+        val client = OkHttpClient.Builder()
+            .sslSocketFactory(tls(trust).socketFactory, trust)
+            // The certificate is pinned, so its name does not need to match the IP.
+            .hostnameVerifier { _, _ -> true }
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .pingInterval(5, TimeUnit.SECONDS)
+            .build()
+
+        val request = Request.Builder().url("https://${pc.host}:$PORT/ws").build()
+        socket = client.newWebSocket(request, object : WebSocketListener() {
+            private fun onMain(block: () -> Unit) {
+                main.post { if (mine == attempt) block() }
+            }
+
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                val hello = JSONObject().put("v", 1)
+                if (code == null) {
+                    hello.put("t", "hello").put("deviceId", pc.deviceId).put("token", pc.token)
+                } else {
+                    hello.put("t", "pair").put("code", code).put("deviceName", Build.MODEL)
+                }
+                webSocket.send(hello.toString())
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) = onMain {
+                val json = runCatching { JSONObject(text) }.getOrNull() ?: return@onMain
+                when (json.optString("t")) {
+                    "paired" -> {
+                        val trusted = pc.copy(deviceId = json.getString("deviceId"), token = json.getString("token"))
+                        store.save(trusted)
+                        savedHost = trusted.host
+                        connected()
+                    }
+                    "welcome" -> connected()
+                    "pong" -> latency = SystemClock.elapsedRealtime() - json.optLong("id")
+                    "error" -> if (json.optString("reason") == "unauthorized") {
+                        forget()
+                        message = "Code ভুল বা পুরোনো। PC-তে P চেপে নতুন code নিন।"
+                    } else {
+                        message = "PC: ${json.optString("reason")}"
+                    }
+                }
+            }
+
+            override fun onClosing(webSocket: WebSocket, closeCode: Int, reason: String) = onMain { lost() }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = onMain { lost() }
+        })
+    }
+
+    private fun connected() {
+        retryMs = 500
+        pendingX = 0f
+        pendingY = 0f
+        flushScheduled = false
+        message = ""
+        session++
+        state = State.Connected
+        main.removeCallbacks(pinger)
+        main.post(pinger)
+    }
+
+    /** Reconnects to a trusted PC with exponential backoff. */
+    private fun lost() {
+        main.removeCallbacks(pinger)
+        main.removeCallbacks(flushMoves)
+        flushScheduled = false
+        latency = null
+        val trusted = store.load()
+        val mine = ++attempt
+        socket?.cancel()
+        if (trusted == null) {
+            state = State.Idle
+            message = "সংযোগ হয়নি।"
+            return
+        }
+        state = State.Connecting
+        message = "আবার কানেক্ট করার চেষ্টা চলছে…"
+        main.postDelayed({ if (mine == attempt) open(trusted, null) }, retryMs)
+        retryMs = (retryMs * 2).coerceAtMost(10_000)
+    }
+
+    fun disconnect() {
+        attempt++
+        main.removeCallbacksAndMessages(null)
+        flushScheduled = false
+        socket?.close(1000, null)
+        socket = null
+        latency = null
+        message = ""
+        state = State.Idle
+    }
+
+    fun forget() {
+        disconnect()
+        store.clear()
+        savedHost = null
+    }
+
+    private fun send(json: JSONObject) {
+        if (state == State.Connected) socket?.send(json.toString())
+    }
+
+    fun apply(edits: List<Edit>) = edits.forEach { edit ->
+        when (edit) {
+            is Edit.Backspace -> repeat(edit.count) { key("backspace") }
+            is Edit.Insert -> send(JSONObject().put("t", "text").put("seq", ++sequence).put("s", edit.text))
+        }
+    }
+
+    private var pendingX = 0f
+    private var pendingY = 0f
+    private var flushScheduled = false
+    private val flushMoves = Runnable {
+        flushScheduled = false
+        flush()
+    }
+
+    /** Movement is merged for 8 ms; fractions are carried to the next message. */
+    fun move(dx: Float, dy: Float) {
+        pendingX += dx
+        pendingY += dy
+        if (!flushScheduled) {
+            flushScheduled = true
+            main.postDelayed(flushMoves, 8)
+        }
+    }
+
+    private fun flush() {
+        val x = pendingX.toInt()
+        val y = pendingY.toInt()
+        if (x == 0 && y == 0) return
+        pendingX -= x
+        pendingY -= y
+        send(JSONObject().put("t", "move").put("dx", x).put("dy", y))
+    }
+
+    fun button(name: String, down: Boolean) {
+        flush()
+        send(JSONObject().put("t", "button").put("b", name).put("down", down))
+    }
+
+    fun scroll(dx: Int, dy: Int) {
+        flush()
+        if (dx != 0 || dy != 0) send(JSONObject().put("t", "scroll").put("dx", dx).put("dy", dy))
+    }
+
+    fun key(name: String, ctrl: Boolean = false) {
+        val json = JSONObject().put("t", "key").put("seq", ++sequence).put("k", name)
+        if (ctrl) json.put("mods", JSONArray().put("ctrl"))
+        send(json)
+    }
+
+    override fun onCleared() = disconnect()
+}
