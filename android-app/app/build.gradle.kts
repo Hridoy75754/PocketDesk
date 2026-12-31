@@ -11,8 +11,19 @@ android {
         applicationId = "com.pocketdesk.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+    // The signing key is supplied by CI secrets and is never stored in the repository.
+    val keystore = System.getenv("KEYSTORE_FILE")
+    if (keystore != null) {
+        signingConfigs.create("owner") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "pocketdesk"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("owner")
     }
     buildFeatures { compose = true }
     compileOptions {

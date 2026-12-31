@@ -61,6 +61,12 @@ private val colors = darkColorScheme(
 class MainActivity : ComponentActivity() {
     private val connection: Connection by viewModels()
 
+    // The microphone never stays on while the app is in the background.
+    override fun onStop() {
+        super.onStop()
+        connection.stopMic()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -99,6 +105,8 @@ private fun App(connection: Connection) {
             Column(Modifier.weight(1f)) {
                 if (tab == 0) {
                     MouseScreen(connection)
+                } else if (tab == 2) {
+                    MicScreen(connection)
                 } else {
                     Column(
                         Modifier.verticalScroll(rememberScrollState()),
@@ -137,7 +145,8 @@ private fun Header(connection: Connection, connected: Boolean, preview: Boolean,
                 Box(Modifier.size(8.dp).background(if (connected) Color(0xFF35E0A1) else Color(0xFF7A83A6), CircleShape))
                 Text(
                     when {
-                        connected -> "কানেক্টেড" + (connection.latency?.let { " • $it ms" } ?: "")
+                        connected -> "কানেক্টেড" + (connection.latency?.let { " • $it ms" } ?: "") +
+                            (if (connection.micOn) " • 🎤 মাইক চালু" else "")
                         preview -> "প্রিভিউ, PC-তে কিছু যাবে না"
                         else -> "কানেক্ট নেই"
                     },
@@ -154,7 +163,7 @@ private fun Tabs(selected: Int, onSelect: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Color(0xFF111833), RoundedCornerShape(20.dp)).padding(4.dp),
     ) {
-        listOf("মাউস", "কিবোর্ড").forEachIndexed { index, label ->
+        listOf("মাউস", "কিবোর্ড", "মাইক").forEachIndexed { index, label ->
             Box(
                 Modifier
                     .weight(1f)

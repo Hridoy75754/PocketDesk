@@ -16,6 +16,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetSocketAddress
@@ -62,7 +63,10 @@ private fun tls(trust: X509TrustManager): SSLContext =
 class Connection(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
     private val main = Handler(Looper.getMainLooper())
-    private var socket: WebSocket? = null
+    @Volatile private var socket: WebSocket? = null
+    private val mic = Mic()
+    var micOn by mutableStateOf(false)
+        private set
     private var attempt = 0
     private var sequence = 0
     private var retryMs = 500L
@@ -194,6 +198,8 @@ class Connection(app: Application) : AndroidViewModel(app) {
 
     /** Reconnects to a trusted PC with exponential backoff. */
     private fun lost() {
+        mic.stop()
+        micOn = false
         main.removeCallbacks(pinger)
         main.removeCallbacks(flushMoves)
         flushScheduled = false
@@ -213,6 +219,7 @@ class Connection(app: Application) : AndroidViewModel(app) {
     }
 
     fun disconnect() {
+        stopMic()
         attempt++
         main.removeCallbacksAndMessages(null)
         flushScheduled = false
@@ -275,6 +282,24 @@ class Connection(app: Application) : AndroidViewModel(app) {
     fun scroll(dx: Int, dy: Int) {
         flush()
         if (dx != 0 || dy != 0) send(JSONObject().put("t", "scroll").put("dx", dx).put("dy", dy))
+    }
+
+    /** The caller must already hold the microphone permission. */
+    fun startMic() {
+        if (state != State.Connected) return
+        val target = socket ?: return
+        micOn = mic.start { frame ->
+            // Drop audio instead of queueing it when the network is slow.
+            if (target.queueSize() < 32_000) target.send(frame.toByteString())
+        }
+        if (!micOn) message = "মাইক চালু করা যায়নি।"
+    }
+
+    fun stopMic() {
+        if (!micOn) return
+        mic.stop()
+        micOn = false
+        send(JSONObject().put("t", "mic").put("on", false))
     }
 
     fun key(name: String, ctrl: Boolean = false) {
