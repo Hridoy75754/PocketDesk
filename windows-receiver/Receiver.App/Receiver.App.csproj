@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Receiver.Core\Receiver.Core.csproj" />
     <ProjectReference Include="..\Receiver.Input\Receiver.Input.csproj" />
+    <ProjectReference Include="..\Receiver.Server\Receiver.Server.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

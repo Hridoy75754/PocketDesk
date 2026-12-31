@@ -1,15 +1,12 @@
 # Windows receiver
 
-Milestones 1-2: protocol parsing, mouse and Unicode text injection in a console host. **No network connection yet**, so the phone cannot connect. Mouse and typing behaviour on a real PC are unverified.
+Console host with TLS pairing, mouse and Unicode text injection. **Unverified on a real PC.**
 
-## Test on Windows 11
-1. In GitHub, open Actions, pick the latest successful run and download the `PocketDesk-receiver` artifact.
-2. Unzip it and run `Receiver.App.exe`. It is unsigned, so SmartScreen may warn.
-3. Choose 1 (typing, in Notepad) or 2 (mouse) and follow the on-screen steps.
+1. Download `PocketDesk-receiver` from Actions and run `Receiver.App.exe`. Allow it on **Private** networks only.
+2. On the phone, enter one of the shown IP addresses, compare the Security ID, then type the code.
 
-`Receiver.App.exe --stdin` reads one protocol message per line.
+For USB tethering, if the new network shows as Public, set it to Private in Windows settings. While tethered the PC may use the phone's mobile data.
 
-## Build
-```
-dotnet test windows-receiver/PocketDesk.slnx
-```
+`--test` runs the local typing and mouse test; `--stdin` reads protocol messages. Neither opens a port.
+
+Build: `dotnet test windows-receiver/PocketDesk.slnx`

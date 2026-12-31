@@ -1,36 +1,44 @@
 using System.ComponentModel;
 using Receiver.Core;
 using Receiver.Input;
+using Receiver.Server;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 
-// Milestone 1 console host. It deliberately opens no network port.
+// Console host: serves the phone by default; --test and --stdin open no port.
 if (!OperatingSystem.IsWindows())
 {
     Console.Error.WriteLine("This receiver runs on Windows only.");
     return 1;
 }
 
-using var session = new InputSession(new SendInputMouse(), new SendInputKeyboard());
-Console.CancelKeyPress += (_, _) => session.ReleaseAll();
+var mouse = new SendInputMouse();
+var keyboard = new SendInputKeyboard();
 
 try
 {
     if (args.Contains("--stdin"))
     {
         Console.InputEncoding = System.Text.Encoding.UTF8;
+        using var session = new InputSession(mouse, keyboard);
         while (Console.ReadLine() is { } line)
         {
             if (ProtocolParser.TryParse(line, out var message, out var error)) session.Apply(message!);
             else Console.WriteLine($"rejected: {error}");
         }
     }
-    else
+    else if (args.Contains("--test"))
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.WriteLine("PocketDesk test: 1 = typing, 2 = mouse. Type a number and press Enter.");
+        using var session = new InputSession(mouse, keyboard);
+        Console.WriteLine("1 = typing, 2 = mouse. Type a number and press Enter.");
         if (Console.ReadLine()?.Trim() == "2") Demo(session);
         else TypingDemo(session);
-        Console.WriteLine("Done. Press Enter to close.");
-        Console.ReadLine();
+    }
+    else
+    {
+        await ServeAsync(mouse, keyboard);
     }
 }
 catch (Win32Exception e)
@@ -38,7 +46,48 @@ catch (Win32Exception e)
     Console.Error.WriteLine($"{e.Message} (error {e.NativeErrorCode})");
     return 1;
 }
+catch (IOException e)
+{
+    Console.Error.WriteLine($"Could not start: {e.Message}");
+    Console.ReadLine();
+    return 1;
+}
 return 0;
+
+static async Task ServeAsync(IMouseInput mouse, IKeyboardInput keyboard)
+{
+    const int port = 47800;
+    var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PocketDesk");
+    var certificate = Certificates.LoadOrCreate(folder);
+    var pairing = new Pairing(folder);
+    var server = new ReceiverServer(pairing, certificate, () => new InputSession(mouse, keyboard), Console.WriteLine);
+    await server.StartAsync(port);
+
+    Console.WriteLine("PocketDesk receiver is running. If Windows asks, allow Private networks only.");
+    Console.WriteLine("\nPC address (type one of these in the phone app):");
+    foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up))
+        foreach (var a in nic.GetIPProperties().UnicastAddresses)
+            if (a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
+                Console.WriteLine($"  {a.Address}   ({nic.Name})");
+    Console.WriteLine($"\nSecurity ID: {Certificates.ShortFingerprint(certificate)}");
+    ShowCode();
+
+    Console.WriteLine("\nP + Enter = new pairing code, R = forget all phones, Q = quit");
+    while (Console.ReadLine() is { } line)
+    {
+        var command = line.Trim().ToUpperInvariant();
+        if (command == "Q") break;
+        if (command == "P") ShowCode();
+        if (command == "R")
+        {
+            pairing.RevokeAll();
+            Console.WriteLine("All phones forgotten. Restart to drop active connections.");
+        }
+    }
+    await server.StopAsync();
+
+    void ShowCode() => Console.WriteLine($"Pairing code (valid 2 minutes): {pairing.NewCode()}");
+}
 
 static void Demo(InputSession session)
 {

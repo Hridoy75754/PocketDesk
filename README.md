@@ -2,7 +2,7 @@
 
 Use an Android phone as a mouse, touchpad and keyboard for a Windows 11 PC over Wi-Fi or USB tethering.
 
-**Status: foundation only (Milestone 0). There is no application code yet, and nothing has been tested on a device.**
+**Status: first typing version. Automated tests only; nothing is verified on a real phone or PC.**
 
 | Path | Contents |
 |---|---|

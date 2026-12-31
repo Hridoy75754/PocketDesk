@@ -6,16 +6,15 @@ WebSocket over TLS, one JSON object per text message. `t` is the type.
 |---|---|---|
 | phone to PC | `hello` | `v`, `deviceId`, `token` |
 | phone to PC | `pair` | `v`, `deviceName`, `code` |
-| PC to phone | `welcome` / `paired` / `error` | `v`, `token` or `reason` |
+| PC to phone | `welcome` / `paired` / `error` | `v`, `deviceId` + `token`, or `reason` |
 | phone to PC | `move` | `dx`, `dy` |
 | phone to PC | `button` | `b` (`left`, `right`, `middle`), `down` |
 | phone to PC | `scroll` | `dx`, `dy` |
 | phone to PC | `text` | `seq`, `s` |
 | phone to PC | `key` | `seq`, `k`, `mods` |
-| PC to phone | `ack` | `seq` |
 | both | `ping` / `pong` | `id` |
 
-Nothing except `hello` and `pair` is accepted before authentication. The receiver limits message size and rate. Text is not replayed after a reconnect unless it was never sent.
+Nothing except `hello` and `pair` is accepted before authentication. The receiver limits message size and rate. Text is not replayed after a reconnect. The receiver answers `ping` with `pong`; `ack` is not implemented yet.
 
 `move` and `scroll` deltas are integers from -10000 to 10000. Scroll uses wheel units (120 = one notch); positive `dy` is up, positive `dx` is right. Shared test vectors: `test-vectors.json`.
 
