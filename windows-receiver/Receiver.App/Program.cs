@@ -60,7 +60,8 @@ static async Task ServeAsync(IMouseInput mouse, IKeyboardInput keyboard)
     var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PocketDesk");
     var certificate = Certificates.LoadOrCreate(folder);
     var pairing = new Pairing(folder);
-    var server = new ReceiverServer(pairing, certificate, () => new InputSession(mouse, keyboard), Console.WriteLine);
+    var useCable = true;
+    var server = new ReceiverServer(pairing, certificate, () => new InputSession(mouse, keyboard), Console.WriteLine, OpenSpeaker);
     await server.StartAsync(port);
 
     Console.WriteLine("PocketDesk receiver is running. If Windows asks, allow Private networks only.");
@@ -72,12 +73,18 @@ static async Task ServeAsync(IMouseInput mouse, IKeyboardInput keyboard)
     Console.WriteLine($"\nSecurity ID: {Certificates.ShortFingerprint(certificate)}");
     ShowCode();
 
-    Console.WriteLine("\nP + Enter = new pairing code, R = forget all phones, Q = quit");
+    Console.WriteLine("\nP + Enter = new pairing code, R = forget all phones, M = mic output, Q = quit");
     while (Console.ReadLine() is { } line)
     {
         var command = line.Trim().ToUpperInvariant();
         if (command == "Q") break;
         if (command == "P") ShowCode();
+        if (command == "M")
+        {
+            useCable = !useCable;
+            Console.WriteLine(useCable ? "Mic output: virtual cable if installed." : "Mic output: speakers.");
+            Console.WriteLine("Turn the phone mic off and on to apply.");
+        }
         if (command == "R")
         {
             pairing.RevokeAll();
@@ -85,6 +92,16 @@ static async Task ServeAsync(IMouseInput mouse, IKeyboardInput keyboard)
         }
     }
     await server.StopAsync();
+
+    IAudioSink? OpenSpeaker()
+    {
+        var cable = useCable ? WaveOutSink.FindVirtualCable() : null;
+        var sink = WaveOutSink.Open(cable);
+        Console.WriteLine(sink is null ? "Could not open an audio device."
+            : cable is null ? "Phone mic is playing on the speakers."
+            : "Phone mic goes to VB-CABLE. Choose 'CABLE Output' as the microphone in your app.");
+        return sink;
+    }
 
     void ShowCode() => Console.WriteLine($"Pairing code (valid 2 minutes): {pairing.NewCode()}");
 }

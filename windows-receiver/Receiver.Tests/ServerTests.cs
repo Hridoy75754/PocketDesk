@@ -70,6 +70,38 @@ public class ServerTests
         finally { await server.StopAsync(); }
     }
 
+    private sealed class FakeSpeaker : IAudioSink
+    {
+        public int Bytes;
+        public bool Closed;
+        public void Write(byte[] pcm) => Bytes += pcm.Length;
+        public void Dispose() => Closed = true;
+    }
+
+    [Fact]
+    public async Task MicAudioReachesTheSpeakerAndStops()
+    {
+        var folder = TempFolder();
+        var pairing = new Pairing(folder);
+        var input = new Recorder();
+        var speaker = new FakeSpeaker();
+        var server = new ReceiverServer(pairing, Certificates.LoadOrCreate(folder), () => new InputSession(input, input), _ => { }, () => speaker);
+        await server.StartAsync(0);
+        try
+        {
+            using var client = await Connect(server.Port);
+            await Send(client, new { t = "pair", v = 1, deviceName = "test", code = pairing.NewCode() });
+            await Receive(client);
+            await client.SendAsync(new byte[1920], WebSocketMessageType.Binary, true, CancellationToken.None);
+            await Send(client, new { t = "mic", on = false });
+            await Send(client, new { t = "ping", id = 1 });
+            await Receive(client);
+            Assert.Equal(1920, speaker.Bytes);
+            Assert.True(speaker.Closed);
+        }
+        finally { await server.StopAsync(); }
+    }
+
     [Fact]
     public async Task InputBeforeAuthenticationIsRefused()
     {

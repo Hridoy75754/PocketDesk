@@ -17,7 +17,7 @@ using Receiver.Core;
 namespace Receiver.Server;
 
 /// <summary>TLS WebSocket endpoint. Nothing is injected before the phone authenticates.</summary>
-public sealed class ReceiverServer(Pairing pairing, X509Certificate2 certificate, Func<InputSession> sessions, Action<string> log)
+public sealed class ReceiverServer(Pairing pairing, X509Certificate2 certificate, Func<InputSession> sessions, Action<string> log, Func<IAudioSink?>? audio = null)
 {
     private const int MaxBytes = 8192;
     private const int MaxMessagesPerSecond = 2000;
@@ -89,7 +89,7 @@ public sealed class ReceiverServer(Pairing pairing, X509Certificate2 certificate
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(aborted);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var json = await ReadAsync(socket, timeout.Token);
+        var (json, _) = await ReadAsync(socket, timeout.Token);
         if (json is null) return false;
 
         try
@@ -123,16 +123,32 @@ public sealed class ReceiverServer(Pairing pairing, X509Certificate2 certificate
     {
         var window = Environment.TickCount64;
         var count = 0;
-        while (await ReadAsync(socket, aborted) is { } json)
+        IAudioSink? speaker = null;
+        try
         {
-            if (Environment.TickCount64 - window >= 1000) (window, count) = (Environment.TickCount64, 0);
-            if (++count > MaxMessagesPerSecond) continue;
+            while (await ReadAsync(socket, aborted) is var (json, pcm) && (json is not null || pcm is not null))
+            {
+                if (Environment.TickCount64 - window >= 1000) (window, count) = (Environment.TickCount64, 0);
+                if (++count > MaxMessagesPerSecond) continue;
 
-            if (TryPing(json, out var ping))
+                if (pcm is not null)
+                {
+                    // 16-bit samples; the phone sends 20 ms (1920 bytes) per frame.
+                    if (pcm.Length % 2 == 0) (speaker ??= audio?.Invoke())?.Write(pcm);
+                    continue;
+                }
+                if (IsMicOff(json!))
+                {
+                    speaker?.Dispose();
+                    speaker = null;
+                    continue;
+                }
+
+            if (TryPing(json!, out var ping))
             {
                 await SendAsync(socket, new { t = "pong", id = ping }, aborted);
             }
-            else if (ProtocolParser.TryParse(json, out var message, out var error))
+            else if (ProtocolParser.TryParse(json!, out var message, out var error))
             {
                 try { session.Apply(message!); }
                 catch (Win32Exception e)
@@ -146,6 +162,24 @@ public sealed class ReceiverServer(Pairing pairing, X509Certificate2 certificate
                 await SendAsync(socket, new { t = "error", reason = error }, aborted);
             }
         }
+        }
+        finally
+        {
+            speaker?.Dispose();
+        }
+    }
+
+    private static bool IsMicOff(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("t", out var t)
+                && t.ValueKind == JsonValueKind.String && t.GetString() == "mic"
+                && root.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.False;
+        }
+        catch (JsonException) { return false; }
     }
 
     private static bool TryPing(string json, out long id)
@@ -162,18 +196,23 @@ public sealed class ReceiverServer(Pairing pairing, X509Certificate2 certificate
         catch (JsonException) { return false; }
     }
 
-    /// <summary>Returns null when the peer closes or sends something oversized or binary.</summary>
-    private static async Task<string?> ReadAsync(WebSocket socket, CancellationToken token)
+    /// <summary>Returns (null, null) when the peer closes or sends something oversized.</summary>
+    private static async Task<(string? Json, byte[]? Audio)> ReadAsync(WebSocket socket, CancellationToken token)
     {
         var buffer = new byte[MaxBytes];
         var length = 0;
         while (true)
         {
             var result = await socket.ReceiveAsync(buffer.AsMemory(length), token);
-            if (result.MessageType != WebSocketMessageType.Text) return null;
+            if (result.MessageType == WebSocketMessageType.Close) return (null, null);
             length += result.Count;
-            if (result.EndOfMessage) return Encoding.UTF8.GetString(buffer, 0, length);
-            if (length == buffer.Length) return null;
+            if (result.EndOfMessage)
+            {
+                return result.MessageType == WebSocketMessageType.Text
+                    ? (Encoding.UTF8.GetString(buffer, 0, length), null)
+                    : (null, buffer[..length]);
+            }
+            if (length == buffer.Length) return (null, null);
         }
     }
 
