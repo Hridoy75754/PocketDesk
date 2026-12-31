@@ -1,8 +1,11 @@
-# Publishing a release (tag like v0.3.0) builds and attaches the public downloads.
+# A push to the "release" branch publishes versionName from app/build.gradle.kts.
+# Publishing a release on the website (tag like v0.3.0) also works.
 name: Release
 on:
   push:
+    branches: [release]
     tags: ['v*']
+concurrency: release
 permissions:
   contents: read
 jobs:
@@ -47,7 +50,8 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DAppVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" "/DSource=$PWD\desktop\PocketDesk.exe" "/O$PWD\setup" windows-receiver\installer\PocketDesk.iss
+          $version = (Select-String 'versionName = "([^"]+)"' android-app\app\build.gradle.kts).Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$version" "/DSource=$PWD\desktop\PocketDesk.exe" "/O$PWD\setup" windows-receiver\installer\PocketDesk.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Install and uninstall test
         shell: pwsh
@@ -71,6 +75,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
@@ -87,11 +92,19 @@ jobs:
 
           Phone microphone: plays on the PC speakers. To use it as a microphone in apps, install VB-CABLE (vb-audio.com) and choose CABLE Output.
           NOTES
-          title="PocketDesk ${GITHUB_REF_NAME#v} (beta)"
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android-app/app/build.gradle.kts)
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          elif gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$tag is already published. Raise versionName and versionCode first."
+            exit 1
+          fi
+          title="PocketDesk ${tag#v} (beta)"
           # The release already exists when it was published from the GitHub website.
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-Setup.exe --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" PocketDesk.apk PocketDesk-Setup.exe --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-Setup.exe --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+            gh release create "$tag" --target "$GITHUB_SHA" PocketDesk.apk PocketDesk-Setup.exe --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
           fi
