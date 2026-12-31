@@ -1,5 +1,8 @@
 # PocketDesk
 
+## ডাউনলোড / Download
+**[সর্বশেষ সংস্করণ ডাউনলোড করুন (latest release)](https://github.com/Hridoy75754/PocketDesk/releases/latest)**: `PocketDesk.apk` (ফোন) ও `PocketDesk-PC.exe` (Windows 11)।
+
 Use an Android phone as a mouse, touchpad and keyboard for a Windows 11 PC over Wi-Fi or USB tethering.
 
 **Status: first typing version. Automated tests only; nothing is verified on a real phone or PC.**
