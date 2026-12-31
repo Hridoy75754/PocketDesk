@@ -1,6 +1,10 @@
 package com.pocketdesk.app
 
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.view.HapticFeedbackConstants
+import android.view.InputDevice
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +62,18 @@ fun MouseScreen(connection: Connection) {
     val view = LocalView.current
     DisposableEffect(Unit) {
         view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
+        // Deliver touches as they happen instead of once per screen frame.
+        if (Build.VERSION.SDK_INT >= 30) view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
+        // Stop Wi-Fi power saving from holding packets back while the mouse is open.
+        val wifi = view.context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        val lock = wifi.createWifiLock(mode, "pocketdesk:mouse").apply { acquire() }
+        onDispose {
+            view.keepScreenOn = false
+            if (Build.VERSION.SDK_INT >= 30) view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_NONE)
+            lock.release()
+        }
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -165,25 +181,6 @@ private fun Pad(connection: Connection, speed: Float, modifier: Modifier) {
             .clip(shape)
             .background(Brush.verticalGradient(listOf(Color(0xFF111A3A), Color(0xFF0B1026))))
             .border(1.dp, Brush.linearGradient(listOf(Blue.copy(alpha = 0.6f), Violet.copy(alpha = 0.6f))), shape)
-            .drawBehind {
-                val gap = 26.dp.toPx()
-                var y = gap
-                while (y < size.height) {
-                    var x = gap
-                    while (x < size.width) {
-                        drawCircle(Color.White.copy(alpha = 0.06f), 1.5.dp.toPx(), Offset(x, y))
-                        x += gap
-                    }
-                    y += gap
-                }
-                touch?.let {
-                    drawCircle(
-                        Brush.radialGradient(listOf(Violet.copy(alpha = 0.55f), Color.Transparent), it, 70.dp.toPx()),
-                        70.dp.toPx(),
-                        it,
-                    )
-                }
-            }
             .pointerInput(connection) {
                 val pad = Touchpad()
                 var scrollX = 0f
@@ -234,6 +231,25 @@ private fun Pad(connection: Connection, speed: Float, modifier: Modifier) {
             },
         contentAlignment = Alignment.BottomCenter,
     ) {
+        Box(
+            Modifier.matchParentSize().graphicsLayer {}.drawBehind {
+                val gap = 26.dp.toPx()
+                var y = gap
+                while (y < size.height) {
+                    var x = gap
+                    while (x < size.width) {
+                        drawCircle(Color.White.copy(alpha = 0.06f), 1.5.dp.toPx(), Offset(x, y))
+                        x += gap
+                    }
+                    y += gap
+                }
+            },
+        )
+        Box(
+            Modifier.matchParentSize().graphicsLayer {}.drawBehind {
+                touch?.let { drawCircle(Violet.copy(alpha = 0.3f), 46.dp.toPx(), it) }
+            },
+        )
         Text(
             "ট্যাপ: ক্লিক  •  ২ আঙুল: রাইট ক্লিক / স্ক্রল\nট্যাপ করে ধরে টানুন: ড্র্যাগ",
             color = Color.White.copy(alpha = 0.4f),

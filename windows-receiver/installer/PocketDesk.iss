@@ -15,6 +15,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputBaseFilename=PocketDesk-Setup
 UninstallDisplayIcon={app}\PocketDesk.exe
+SetupIconFile=..\Receiver.Desktop\app.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

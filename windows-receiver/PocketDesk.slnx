@@ -4,4 +4,5 @@
   <Project Path="Receiver.Input/Receiver.Input.csproj" />
   <Project Path="Receiver.Server/Receiver.Server.csproj" />
   <Project Path="Receiver.Tests/Receiver.Tests.csproj" />
+  <Project Path="Receiver.Desktop/Receiver.Desktop.csproj" />
 </Solution>

@@ -29,12 +29,24 @@ jobs:
       - name: Smoke test
         shell: bash
         run: echo "not json" | ./out/Receiver.App.exe --stdin | grep "rejected"
+      - name: Publish the window app
+        run: dotnet publish windows-receiver/Receiver.Desktop -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o desktop
+      - name: Render the window
+        shell: pwsh
+        run: |
+          $p = Start-Process .\desktop\PocketDesk.exe -ArgumentList '--screenshot',"$PWD\window.png" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Timed out" }
+          if (-not (Test-Path window.png)) { throw "No screenshot" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window-screenshot
+          path: window.png
       - name: Build the installer
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DAppVersion=0.0.0" "/DSource=$PWD\out\Receiver.App.exe" "/O$PWD\setup" windows-receiver\installer\PocketDesk.iss
+          & $iscc "/DAppVersion=0.0.0" "/DSource=$PWD\desktop\PocketDesk.exe" "/O$PWD\setup" windows-receiver\installer\PocketDesk.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Install and uninstall test
         shell: pwsh

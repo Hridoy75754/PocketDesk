@@ -19,12 +19,14 @@ import okhttp3.WebSocketListener
 import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
@@ -55,6 +57,18 @@ private class Pinned(private val expected: String?, private val seen: (String) -
         throw CertificateException()
 
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+}
+
+private object NoDelaySockets : SocketFactory() {
+    private val base = getDefault()
+    private fun Socket.fast() = apply { tcpNoDelay = true }
+    override fun createSocket(): Socket = base.createSocket().fast()
+    override fun createSocket(host: String, port: Int): Socket = base.createSocket(host, port).fast()
+    override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int): Socket =
+        base.createSocket(host, port, local, localPort).fast()
+    override fun createSocket(host: InetAddress, port: Int): Socket = base.createSocket(host, port).fast()
+    override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int): Socket =
+        base.createSocket(host, port, local, localPort).fast()
 }
 
 private fun tls(trust: X509TrustManager): SSLContext =
@@ -135,6 +149,8 @@ class Connection(app: Application) : AndroidViewModel(app) {
         state = State.Connecting
         val trust = Pinned(pc.fingerprint)
         val client = OkHttpClient.Builder()
+            // Without this, TCP holds back small packets and the pointer stutters.
+            .socketFactory(NoDelaySockets)
             .sslSocketFactory(tls(trust).socketFactory, trust)
             // The certificate is pinned, so its name does not need to match the IP.
             .hostnameVerifier { _, _ -> true }
@@ -188,7 +204,6 @@ class Connection(app: Application) : AndroidViewModel(app) {
         retryMs = 500
         pendingX = 0f
         pendingY = 0f
-        flushScheduled = false
         message = ""
         session++
         state = State.Connected
@@ -201,8 +216,6 @@ class Connection(app: Application) : AndroidViewModel(app) {
         mic.stop()
         micOn = false
         main.removeCallbacks(pinger)
-        main.removeCallbacks(flushMoves)
-        flushScheduled = false
         latency = null
         val trusted = store.load()
         val mine = ++attempt
@@ -222,7 +235,6 @@ class Connection(app: Application) : AndroidViewModel(app) {
         stopMic()
         attempt++
         main.removeCallbacksAndMessages(null)
-        flushScheduled = false
         socket?.close(1000, null)
         socket = null
         latency = null
@@ -249,20 +261,12 @@ class Connection(app: Application) : AndroidViewModel(app) {
 
     private var pendingX = 0f
     private var pendingY = 0f
-    private var flushScheduled = false
-    private val flushMoves = Runnable {
-        flushScheduled = false
-        flush()
-    }
 
-    /** Movement is merged for 8 ms; fractions are carried to the next message. */
+    /** Sent at once. Only when the network is backed up is movement merged; fractions carry over. */
     fun move(dx: Float, dy: Float) {
         pendingX += dx
         pendingY += dy
-        if (!flushScheduled) {
-            flushScheduled = true
-            main.postDelayed(flushMoves, 8)
-        }
+        if ((socket?.queueSize() ?: 0L) < 2_000) flush()
     }
 
     private fun flush() {

@@ -14,7 +14,7 @@ sealed interface PadAction {
  * Touchpad gestures, in dp. Tap: left click. Two-finger tap: right click.
  * Two-finger move: scroll. Tap, then press and move: drag.
  */
-class Touchpad(private val slop: Float = 8f, private val tapMs: Long = 220) {
+class Touchpad(private val slop: Float = 8f, private val tapMs: Long = 220, private val moveSlop: Float = 1.5f) {
     private var last = emptyMap<Long, Finger>()
     private var active = false
     private var started = 0L
@@ -50,7 +50,9 @@ class Touchpad(private val slop: Float = 8f, private val tapMs: Long = 220) {
         dx /= matched
         dy /= matched
         travel += hypot(dx, dy)
-        if (travel <= slop || (dx == 0f && dy == 0f)) return emptyList()
+        // A lone finger moves the pointer at once; scrolling and dragging wait for a clear move.
+        val needed = if (maxFingers == 1 && !dragArmed) moveSlop else slop
+        if (travel <= needed || (dx == 0f && dy == 0f)) return emptyList()
 
         if (maxFingers >= 2) {
             return if (fingers.size >= 2) listOf(PadAction.Scroll(dx, dy)) else emptyList()

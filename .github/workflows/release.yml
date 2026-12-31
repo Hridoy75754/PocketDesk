@@ -41,13 +41,13 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet test windows-receiver/PocketDesk.slnx -c Release
-      - run: dotnet publish windows-receiver/Receiver.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out
+      - run: dotnet publish windows-receiver/Receiver.Desktop -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o desktop
       - name: Build the installer
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DAppVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" "/DSource=$PWD\out\Receiver.App.exe" "/O$PWD\setup" windows-receiver\installer\PocketDesk.iss
+          & $iscc "/DAppVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" "/DSource=$PWD\desktop\PocketDesk.exe" "/O$PWD\setup" windows-receiver\installer\PocketDesk.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Install and uninstall test
         shell: pwsh
