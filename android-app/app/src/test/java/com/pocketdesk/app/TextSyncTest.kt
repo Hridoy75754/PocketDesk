@@ -7,11 +7,12 @@ class TextSyncTest {
     private fun insert(s: String) = Edit.Insert(s)
 
     @Test
-    fun composingTextIsHeldUntilCommit() {
+    fun everyKeystrokeIsSentImmediately() {
         val sync = TextSync()
-        assertEquals(emptyList<Edit>(), sync.update("বাং", 0, 3))
-        assertEquals(listOf(insert("বাংলা ")), sync.update("বাংলা ", null, null))
-        assertEquals(emptyList<Edit>(), sync.update("বাংলা ভা", 6, 8))
+        assertEquals(listOf(insert("ব")), sync.flush("ব"))
+        assertEquals(listOf(insert("া")), sync.flush("বা"))
+        assertEquals(listOf(insert("ং")), sync.flush("বাং"))
+        assertEquals(listOf(Edit.Backspace(1)), sync.flush("বা"))
     }
 
     @Test

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -216,19 +215,13 @@ private fun Typing(connection: Connection) {
     var field by remember { mutableStateOf(TextFieldValue()) }
     val sync = remember { TextSync() }
 
-    // Do not lose a half-composed word when the user switches to the mouse.
-    DisposableEffect(Unit) {
-        onDispose { connection.apply(sync.flush(field.text)) }
-    }
-
     LaunchedEffect(connection.session) {
         sync.reset()
         field = TextFieldValue()
     }
 
-    // Send what is still composing, then start a fresh buffer before a PC key.
+    // Start a fresh buffer before a PC key, because the PC cursor may move.
     fun press(key: String, ctrl: Boolean = false) {
-        connection.apply(sync.flush(field.text))
         sync.reset()
         field = TextFieldValue()
         connection.key(key, ctrl)
@@ -238,8 +231,7 @@ private fun Typing(connection: Connection) {
         value = field,
         onValueChange = {
             field = it
-            val composing = it.composition
-            connection.apply(sync.update(it.text, composing?.min, composing?.max))
+            connection.apply(sync.flush(it.text))
         },
         label = { Text("এখানে লিখুন বা mic চাপুন") },
         modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),

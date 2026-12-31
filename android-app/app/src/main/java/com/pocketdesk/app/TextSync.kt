@@ -6,8 +6,8 @@ sealed interface Edit {
 }
 
 /**
- * Turns phone text-field states into PC edits. Only committed text is sent, so a
- * half-composed Bengali word never reaches the PC.
+ * Turns phone text-field states into PC edits. Text is sent live, including the
+ * word still being composed; later corrections are sent as Backspace and retype.
  */
 class TextSync {
     private var sent = ""
@@ -16,15 +16,7 @@ class TextSync {
         sent = ""
     }
 
-    /** composingStart/End are null when the keyboard is not composing. */
-    fun update(text: String, composingStart: Int?, composingEnd: Int?): List<Edit> {
-        if (composingStart == null) return flush(text)
-        if (composingEnd != text.length) return emptyList()
-        val stable = text.substring(0, composingStart)
-        // While composing only append; deletions wait for the commit.
-        return if (stable.startsWith(sent)) flush(stable) else emptyList()
-    }
-
+    /** Returns the edits that make the PC match the phone field, sent on every change. */
     fun flush(text: String): List<Edit> {
         val clean = text.filter { !it.isISOControl() || it == '\n' || it == '\t' }
         val old = units(sent)
