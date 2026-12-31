@@ -19,13 +19,13 @@ internal sealed class MainForm : Form
     private static readonly Color Muted = Color.FromArgb(160, 170, 205);
     private static readonly Color Good = Color.FromArgb(53, 224, 161);
 
-    private readonly Label _status = Text("চালু হচ্ছে…", 11, Muted);
-    private readonly Label _address = Text("—", 24, Color.White, bold: true);
-    private readonly Label _otherAddresses = Text("", 9, Muted);
-    private readonly Label _code = Text("——", 30, Color.White, bold: true);
-    private readonly Label _codeTime = Text("", 9, Muted);
-    private readonly Label _security = Text("—", 14, Color.White, bold: true);
-    private readonly Label _log = Text("", 9, Muted);
+    private readonly Label _status = Caption("চালু হচ্ছে…", 11, Muted);
+    private readonly Label _address = Caption("—", 24, Color.White, bold: true);
+    private readonly Label _otherAddresses = Caption("", 9, Muted);
+    private readonly Label _code = Caption("——", 30, Color.White, bold: true);
+    private readonly Label _codeTime = Caption("", 9, Muted);
+    private readonly Label _security = Caption("—", 14, Color.White, bold: true);
+    private readonly Label _log = Caption("", 9, Muted);
     private readonly Button _toggle = Action("বন্ধ করুন");
     private readonly CheckBox _cable = new()
     {
@@ -58,7 +58,7 @@ internal sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(440, 690);
 
-        var title = Text("PocketDesk", 20, Color.White, bold: true);
+        var title = Caption("PocketDesk", 20, Color.White, bold: true);
         title.SetBounds(20, 12, 400, 42);
         _status.SetBounds(22, 54, 400, 24);
         Controls.Add(title);
@@ -82,7 +82,7 @@ internal sealed class MainForm : Form
 
         _cable.Location = new Point(22, 454);
         Controls.Add(_cable);
-        var help = Text("ফোন ও PC একই Wi-Fi-তে রাখুন। Window বন্ধ করলেও অ্যাপটি ঘড়ির পাশে চালু থাকবে।", 9, Muted);
+        var help = Caption("ফোন ও PC একই Wi-Fi-তে রাখুন। Window বন্ধ করলেও অ্যাপটি ঘড়ির পাশে চালু থাকবে।", 9, Muted);
         help.SetBounds(20, 488, 404, 48);
         Controls.Add(help);
 
@@ -291,7 +291,7 @@ internal sealed class MainForm : Form
         card.SetBounds(20, top, 400, height);
         var stripe = new Panel { BackColor = accent };
         stripe.SetBounds(0, 0, 5, height);
-        var heading = Text(title, 10, accent, bold: true);
+        var heading = Caption(title, 10, accent, bold: true);
         heading.SetBounds(14, 8, 376, 24);
         card.Controls.Add(stripe);
         card.Controls.Add(heading);
@@ -303,7 +303,7 @@ internal sealed class MainForm : Form
         Controls.Add(card);
     }
 
-    private static Label Text(string text, float size, Color color, bool bold = false) => new()
+    private static Label Caption(string text, float size, Color color, bool bold = false) => new()
     {
         Text = text,
         ForeColor = color,
