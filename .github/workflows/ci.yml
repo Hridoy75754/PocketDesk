@@ -29,10 +29,29 @@ jobs:
       - name: Smoke test
         shell: bash
         run: echo "not json" | ./out/Receiver.App.exe --stdin | grep "rejected"
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=0.0.0" "/DSource=$PWD\out\Receiver.App.exe" "/O$PWD\setup" windows-receiver\installer\PocketDesk.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Install and uninstall test
+        shell: pwsh
+        run: |
+          Start-Process .\setup\PocketDesk-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $dir = "$env:ProgramFiles\PocketDesk"
+          if (-not (Test-Path "$dir\PocketDesk.exe")) { throw "Not installed" }
+          netsh advfirewall firewall show rule name=PocketDesk
+          if ($LASTEXITCODE -ne 0) { throw "Firewall rule missing" }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5
+          if (Test-Path "$dir\PocketDesk.exe") { throw "Not uninstalled" }
+          exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: PocketDesk-receiver
-          path: out/Receiver.App.exe
+          path: setup/PocketDesk-Setup.exe
           if-no-files-found: error
 
   android:

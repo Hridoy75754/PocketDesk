@@ -42,11 +42,29 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet test windows-receiver/PocketDesk.slnx -c Release
       - run: dotnet publish windows-receiver/Receiver.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out
-      - run: Copy-Item out/Receiver.App.exe PocketDesk-PC.exe
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" "/DSource=$PWD\out\Receiver.App.exe" "/O$PWD\setup" windows-receiver\installer\PocketDesk.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Install and uninstall test
+        shell: pwsh
+        run: |
+          Start-Process .\setup\PocketDesk-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $dir = "$env:ProgramFiles\PocketDesk"
+          if (-not (Test-Path "$dir\PocketDesk.exe")) { throw "Not installed" }
+          netsh advfirewall firewall show rule name=PocketDesk
+          if ($LASTEXITCODE -ne 0) { throw "Firewall rule missing" }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5
+          if (Test-Path "$dir\PocketDesk.exe") { throw "Not uninstalled" }
+          exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: pc
-          path: PocketDesk-PC.exe
+          path: setup/PocketDesk-Setup.exe
   publish:
     needs: [apk, receiver]
     runs-on: ubuntu-latest
@@ -63,7 +81,7 @@ jobs:
           cat > notes.md <<'NOTES'
           Early beta. Windows 11 and Android 8 or later; both on the same Wi-Fi.
 
-          1. PC: run **PocketDesk-PC.exe**. It is unsigned, so SmartScreen may warn (More info, then Run anyway). Allow it on Private networks only.
+          1. PC: run **PocketDesk-Setup.exe** to install. It is unsigned, so SmartScreen may warn (More info, then Run anyway). Set your Wi-Fi to Private in Windows.
           2. Phone: install **PocketDesk.apk**.
           3. In the app, enter the PC's IP, check the Security ID, then type the pairing code.
 
@@ -72,8 +90,8 @@ jobs:
           title="PocketDesk ${GITHUB_REF_NAME#v} (beta)"
           # The release already exists when it was published from the GitHub website.
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-PC.exe --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-Setup.exe --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-PC.exe --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+            gh release create "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-Setup.exe --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
           fi
