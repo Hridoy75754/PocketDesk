@@ -1,0 +1,62 @@
+# Push a tag like v0.3.0 to publish public downloads on the Releases page.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: gradle -p android-app testDebugUnitTest assembleDebug --no-daemon
+      - run: cp android-app/app/build/outputs/apk/debug/app-debug.apk PocketDesk.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: PocketDesk.apk
+  receiver:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test windows-receiver/PocketDesk.slnx -c Release
+      - run: dotnet publish windows-receiver/Receiver.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out
+      - run: Copy-Item out/Receiver.App.exe PocketDesk-PC.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc
+          path: PocketDesk-PC.exe
+  publish:
+    needs: [apk, receiver]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          Early beta. Windows 11 and Android 8 or later; both on the same Wi-Fi.
+
+          1. PC: run **PocketDesk-PC.exe**. It is unsigned, so SmartScreen may warn (More info, then Run anyway). Allow it on Private networks only.
+          2. Phone: install **PocketDesk.apk**.
+          3. In the app, enter the PC's IP, check the Security ID, then type the pairing code.
+
+          Updating the app: uninstall the old version first.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" PocketDesk.apk PocketDesk-PC.exe --repo "$GITHUB_REPOSITORY" --title "PocketDesk ${GITHUB_REF_NAME#v} (beta)" --notes-file notes.md
