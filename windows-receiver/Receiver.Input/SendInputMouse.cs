@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Runtime.InteropServices;
 using Receiver.Core;
 
 namespace Receiver.Input;
@@ -17,28 +15,6 @@ public sealed class SendInputMouse : IMouseInput
     public const uint RightDown = 0x0008, RightUp = 0x0010;
     public const uint MiddleDown = 0x0020, MiddleUp = 0x0040;
     public const uint Wheel = 0x0800, HorizontalWheel = 0x1000;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct MouseData
-    {
-        public int Dx;
-        public int Dy;
-        public int Data;
-        public uint Flags;
-        public uint Time;
-        public nint ExtraInfo;
-    }
-
-    // MOUSEINPUT is the largest member of the native union, so this size is correct.
-    [StructLayout(LayoutKind.Sequential)]
-    public struct Input
-    {
-        public uint Type;
-        public MouseData Mouse;
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(uint count, [In] Input[] inputs, int size);
 
     public void Move(int dx, int dy) => Send(MoveFlag, dx, dy);
 
@@ -58,10 +34,10 @@ public sealed class SendInputMouse : IMouseInput
         _ => throw new ArgumentOutOfRangeException(nameof(button)),
     };
 
-    private static void Send(uint flags, int dx = 0, int dy = 0, int data = 0)
-    {
-        Input[] inputs = [new Input { Type = InputMouse, Mouse = new MouseData { Dx = dx, Dy = dy, Data = data, Flags = flags } }];
-        if (SendInput(1, inputs, Marshal.SizeOf<Input>()) != 1)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "SendInput failed");
-    }
+    private static void Send(uint flags, int dx = 0, int dy = 0, int data = 0) =>
+        Native.Send(new Native.Input
+        {
+            Type = InputMouse,
+            Data = new() { Mouse = new() { Dx = dx, Dy = dy, Data = data, Flags = flags } },
+        });
 }

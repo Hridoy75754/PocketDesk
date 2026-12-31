@@ -9,13 +9,14 @@ if (!OperatingSystem.IsWindows())
     return 1;
 }
 
-using var session = new MouseSession(new SendInputMouse());
+using var session = new InputSession(new SendInputMouse(), new SendInputKeyboard());
 Console.CancelKeyPress += (_, _) => session.ReleaseAll();
 
 try
 {
     if (args.Contains("--stdin"))
     {
+        Console.InputEncoding = System.Text.Encoding.UTF8;
         while (Console.ReadLine() is { } line)
         {
             if (ProtocolParser.TryParse(line, out var message, out var error)) session.Apply(message!);
@@ -24,7 +25,10 @@ try
     }
     else
     {
-        Demo(session);
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
+        Console.WriteLine("PocketDesk test: 1 = typing, 2 = mouse. Type a number and press Enter.");
+        if (Console.ReadLine()?.Trim() == "2") Demo(session);
+        else TypingDemo(session);
         Console.WriteLine("Done. Press Enter to close.");
         Console.ReadLine();
     }
@@ -36,7 +40,7 @@ catch (Win32Exception e)
 }
 return 0;
 
-static void Demo(MouseSession session)
+static void Demo(InputSession session)
 {
     Console.WriteLine("PocketDesk mouse test (Milestone 1)");
     Countdown("Put the pointer over a long web page.");
@@ -76,14 +80,30 @@ static void Demo(MouseSession session)
         Step(new ButtonMessage(button, true), 30);
         Step(new ButtonMessage(button, false), 0);
     }
+}
 
-    static void Countdown(string instruction)
+static void TypingDemo(InputSession session)
+{
+    Countdown("Open Notepad and click inside the empty page.");
+    session.Apply(new TextMessage("বাংলা: আমি বাংলায় টাইপ করছি। ক্ষ জ্ঞ ঞ্চ স্ত্র র্ক কিং\n"));
+    session.Apply(new TextMessage("English: Hello, World! 123\n"));
+    session.Apply(new TextMessage("Emoji: 😀 👨‍👩‍👧 🇧🇩\n"));
+    // Shows how the target app deletes a Bengali conjunct and a flag.
+    foreach (var sample in new[] { "Backspace 1: ক্ষ", "Backspace 2: 🇧🇩" })
     {
-        Console.WriteLine(instruction);
-        for (var s = 5; s > 0; s--)
-        {
-            Console.WriteLine($"  {s}...");
-            Thread.Sleep(1000);
-        }
+        session.Apply(new TextMessage(sample));
+        Thread.Sleep(1000);
+        session.Apply(new KeyMessage(Key.Backspace, KeyMods.None));
+        session.Apply(new KeyMessage(Key.Enter, KeyMods.None));
+    }
+}
+
+static void Countdown(string instruction)
+{
+    Console.WriteLine(instruction);
+    for (var s = 5; s > 0; s--)
+    {
+        Console.WriteLine($"  {s}...");
+        Thread.Sleep(1000);
     }
 }

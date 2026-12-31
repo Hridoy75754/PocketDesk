@@ -18,3 +18,5 @@ WebSocket over TLS, one JSON object per text message. `t` is the type.
 Nothing except `hello` and `pair` is accepted before authentication. The receiver limits message size and rate. Text is not replayed after a reconnect unless it was never sent.
 
 `move` and `scroll` deltas are integers from -10000 to 10000. Scroll uses wheel units (120 = one notch); positive `dy` is up, positive `dx` is right. Shared test vectors: `test-vectors.json`.
+
+`text.s` is 1 to 1000 UTF-16 units; the only control characters allowed are tab and line breaks, which are pressed as Tab and Enter. `key.k`: `enter backspace tab escape delete left right up down home end a c v x z`. `key.mods`: `ctrl`, `shift`. Letters require `ctrl`.

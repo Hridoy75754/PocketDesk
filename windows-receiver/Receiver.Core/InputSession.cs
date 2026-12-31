@@ -1,7 +1,7 @@
 namespace Receiver.Core;
 
 /// <summary>Applies messages in order and tracks held buttons so none stays stuck.</summary>
-public sealed class MouseSession(IMouseInput input) : IDisposable
+public sealed class InputSession(IMouseInput input, IKeyboardInput keyboard) : IDisposable
 {
     private readonly HashSet<MouseButton> _held = [];
     private readonly Lock _gate = new();
@@ -12,6 +12,12 @@ public sealed class MouseSession(IMouseInput input) : IDisposable
         {
             switch (message)
             {
+                case TextMessage t:
+                    keyboard.Text(t.Text);
+                    break;
+                case KeyMessage k:
+                    keyboard.Press(k.Key, k.Mods);
+                    break;
                 case MoveMessage m when m.Dx != 0 || m.Dy != 0:
                     input.Move(m.Dx, m.Dy);
                     break;
