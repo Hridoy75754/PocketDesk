@@ -1,0 +1,14 @@
+{
+  "valid": [
+    { "json": "{\"t\":\"move\",\"dx\":5,\"dy\":-3}", "call": "move 5 -3" },
+    { "json": "{\"t\":\"scroll\",\"dx\":0,\"dy\":-120}", "call": "scroll 0 -120" },
+    { "json": "{\"t\":\"button\",\"b\":\"left\",\"down\":true}", "call": "button Left True" },
+    { "json": "{\"t\":\"button\",\"b\":\"right\",\"down\":true}", "call": "button Right True" }
+  ],
+  "invalid": [
+    "", "not json", "[]", "{}", "{\"t\":5}", "{\"t\":\"reboot\"}",
+    "{\"t\":\"move\",\"dx\":1}", "{\"t\":\"move\",\"dx\":1.5,\"dy\":0}",
+    "{\"t\":\"move\",\"dx\":\"1\",\"dy\":0}", "{\"t\":\"move\",\"dx\":10001,\"dy\":0}",
+    "{\"t\":\"button\",\"b\":\"x\",\"down\":true}", "{\"t\":\"button\",\"b\":\"left\",\"down\":1}"
+  ]
+}

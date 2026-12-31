@@ -17,4 +17,4 @@ WebSocket over TLS, one JSON object per text message. `t` is the type.
 
 Nothing except `hello` and `pair` is accepted before authentication. The receiver limits message size and rate. Text is not replayed after a reconnect unless it was never sent.
 
-Shared test vectors will be added in Milestone 1.
+`move` and `scroll` deltas are integers from -10000 to 10000. Scroll uses wheel units (120 = one notch); positive `dy` is up, positive `dx` is right. Shared test vectors: `test-vectors.json`.
