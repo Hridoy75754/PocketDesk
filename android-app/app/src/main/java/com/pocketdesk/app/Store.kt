@@ -42,6 +42,16 @@ class Store(context: Context) {
 
     fun clear() = prefs.edit().clear().apply()
 
+    // Addresses only, kept apart so that forgetting a PC does not erase them.
+    private val history = context.getSharedPreferences("hosts", Context.MODE_PRIVATE)
+
+    fun hosts(): List<String> = history.getString("list", "")!!.split('\n').filter { it.isNotEmpty() }
+
+    fun remember(host: String) {
+        val list = (listOf(host) + hosts().filter { it != host }).take(5)
+        history.edit().putString("list", list.joinToString("\n")).apply()
+    }
+
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey("pocketdesk", null) as SecretKey?)?.let { return it }

@@ -35,7 +35,7 @@ public sealed class ReceiverServer(Pairing pairing, X509Certificate2 certificate
         app.UseWebSockets(new WebSocketOptions
         {
             KeepAliveInterval = TimeSpan.FromSeconds(5),
-            KeepAliveTimeout = TimeSpan.FromSeconds(10),
+            KeepAliveTimeout = TimeSpan.FromSeconds(30),
         });
         app.Map("/ws", HandleAsync);
         await app.StartAsync();

@@ -36,6 +36,9 @@ internal sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _clock = new() { Interval = 1000 };
     private readonly NotifyIcon _tray = new();
     private readonly bool _preview;
+    // The whole layout lives here and is scaled to fill the window.
+    private readonly Panel _content = new();
+    private List<(Control Control, Rectangle Bounds, Font Font)>? _design;
 
     private Pairing? _pairing;
     private X509Certificate2? _certificate;
@@ -54,58 +57,99 @@ internal sealed class MainForm : Form
             Icon = new Icon(stream);
         BackColor = Night;
         Font = new Font("Nirmala UI", 10);
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(440, 690);
+        ClientSize = new Size(940, 600);
+        MinimumSize = new Size(700, 480);
+        _content.Size = new Size(940, 600);
 
-        var title = Caption("PocketDesk", 20, Color.White, bold: true);
-        title.SetBounds(20, 12, 400, 42);
-        _status.SetBounds(22, 54, 400, 24);
-        Controls.Add(title);
-        Controls.Add(_status);
+        var title = Caption("PocketDesk", 24, Color.White, bold: true);
+        title.SetBounds(20, 14, 420, 50);
+        _status.SetBounds(22, 68, 440, 26);
+        _content.Controls.Add(title);
+        _content.Controls.Add(_status);
 
         var newCode = Action("নতুন কোড");
-        newCode.SetBounds(270, 58, 112, 38);
+        newCode.SetBounds(310, 52, 112, 42);
         newCode.Click += (_, _) => NewCode();
         var copy = Action("কপি");
-        copy.SetBounds(290, 46, 92, 38);
+        copy.SetBounds(330, 42, 92, 42);
         copy.Click += (_, _) => { if (_address.Text != "—") Clipboard.SetText(_address.Text); };
 
-        AddCard("১. PC-র IP ঠিকানা (ফোনে এটা লিখুন)", 86, 132, Blue,
-            (_address, new Rectangle(14, 36, 270, 50)), (copy, copy.Bounds),
-            (_otherAddresses, new Rectangle(16, 92, 370, 34)));
-        AddCard("২. Pairing Code (ফোনে এটা দিন)", 228, 120, Violet,
-            (_code, new Rectangle(14, 36, 250, 56)), (newCode, newCode.Bounds),
-            (_codeTime, new Rectangle(16, 92, 370, 22)));
-        AddCard("৩. Security ID (ফোনের সাথে মিলিয়ে দেখুন)", 358, 84, Good,
-            (_security, new Rectangle(14, 38, 370, 34)));
+        AddCard("১. PC-র IP ঠিকানা (ফোনে এটা লিখুন)", new Rectangle(20, 108, 440, 150), Blue,
+            (_address, new Rectangle(14, 36, 310, 60)), (copy, copy.Bounds),
+            (_otherAddresses, new Rectangle(16, 106, 410, 36)));
+        AddCard("২. Pairing Code (ফোনে এটা দিন)", new Rectangle(20, 270, 440, 150), Violet,
+            (_code, new Rectangle(14, 36, 290, 66)), (newCode, newCode.Bounds),
+            (_codeTime, new Rectangle(16, 112, 410, 26)));
+        AddCard("৩. Security ID (ফোনের সাথে মিলিয়ে দেখুন)", new Rectangle(20, 432, 440, 100), Good,
+            (_security, new Rectangle(14, 42, 415, 40)));
 
-        _cable.Location = new Point(22, 454);
-        Controls.Add(_cable);
-        var help = Caption("ফোন ও PC একই Wi-Fi-তে রাখুন। Window বন্ধ করলেও অ্যাপটি ঘড়ির পাশে চালু থাকবে।", 9, Muted);
-        help.SetBounds(20, 488, 404, 48);
-        Controls.Add(help);
+        var steps = Caption(
+            "১. ফোন ও PC একই Wi-Fi-তে রাখুন\n২. ফোনে PocketDesk খুলুন\n৩. IP লিখে \"কানেক্ট\" চাপুন\n৪. Security ID মিলিয়ে Code দিন",
+            11, Color.White);
+        steps.SetBounds(14, 42, 415, 130);
+        AddCard("কিভাবে কানেক্ট করবেন", new Rectangle(480, 108, 440, 190), Blue, (steps, steps.Bounds));
 
-        _toggle.SetBounds(20, 546, 196, 44);
+        _cable.Location = new Point(482, 316);
+        _content.Controls.Add(_cable);
+        var help = Caption("Window বন্ধ করলেও অ্যাপটি ঘড়ির পাশে চালু থাকবে।", 10, Muted);
+        help.SetBounds(480, 352, 440, 28);
+        _content.Controls.Add(help);
+
+        _toggle.SetBounds(480, 396, 214, 50);
         _toggle.Click += async (_, _) =>
         {
             if (_server is null) await StartAsync();
             else await StopAsync();
         };
         var forget = Action("সব ফোন মুছুন");
-        forget.SetBounds(224, 546, 196, 44);
+        forget.SetBounds(706, 396, 214, 50);
         forget.Click += async (_, _) => await ForgetAsync();
-        Controls.Add(_toggle);
-        Controls.Add(forget);
-        _log.SetBounds(20, 604, 400, 70);
-        Controls.Add(_log);
+        _content.Controls.Add(_toggle);
+        _content.Controls.Add(forget);
+        _log.SetBounds(480, 458, 440, 74);
+        _content.Controls.Add(_log);
+        Controls.Add(_content);
         ResumeLayout(false);
         PerformLayout();
 
         _clock.Tick += (_, _) => ShowCodeTime();
         if (!preview) SetUpTray();
     }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        _design = Descendants(_content).Prepend(_content).Select(c => (c, c.Bounds, c.Font)).ToList();
+        if (!_preview) WindowState = FormWindowState.Maximized;
+        Fit();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        Fit();
+    }
+
+    private void Fit()
+    {
+        if (_design is null || WindowState == FormWindowState.Minimized) return;
+        var design = _design[0].Bounds.Size;
+        var factor = Math.Min((float)ClientSize.Width / design.Width, (float)ClientSize.Height / design.Height);
+        if (factor <= 0) return;
+        SuspendLayout();
+        foreach (var (control, bounds, font) in _design)
+        {
+            control.Font = new Font(font.FontFamily, font.Size * factor, font.Style);
+            control.Bounds = new Rectangle((int)(bounds.X * factor), (int)(bounds.Y * factor),
+                (int)(bounds.Width * factor), (int)(bounds.Height * factor));
+        }
+        _content.Location = new Point((ClientSize.Width - _content.Width) / 2, (ClientSize.Height - _content.Height) / 2);
+        ResumeLayout();
+    }
+
+    private static IEnumerable<Control> Descendants(Control parent) =>
+        parent.Controls.Cast<Control>().SelectMany(c => Descendants(c).Prepend(c));
 
     public void SaveScreenshot(string path)
     {
@@ -172,7 +216,7 @@ internal sealed class MainForm : Form
     private void Restore()
     {
         Show();
-        WindowState = FormWindowState.Normal;
+        WindowState = FormWindowState.Maximized;
         Activate();
     }
 
@@ -317,14 +361,13 @@ internal sealed class MainForm : Form
         BeginInvoke(() => _log.Text = message);
     }
 
-    private void AddCard(string title, int top, int height, Color accent, params (Control Control, Rectangle Bounds)[] items)
+    private void AddCard(string title, Rectangle area, Color accent, params (Control Control, Rectangle Bounds)[] items)
     {
-        var card = new Panel { BackColor = Card };
-        card.SetBounds(20, top, 400, height);
+        var card = new Panel { BackColor = Card, Bounds = area };
         var stripe = new Panel { BackColor = accent };
-        stripe.SetBounds(0, 0, 5, height);
-        var heading = Caption(title, 10, accent, bold: true);
-        heading.SetBounds(14, 8, 376, 24);
+        stripe.SetBounds(0, 0, 6, area.Height);
+        var heading = Caption(title, 11, accent, bold: true);
+        heading.SetBounds(14, 8, area.Width - 24, 28);
         card.Controls.Add(stripe);
         card.Controls.Add(heading);
         foreach (var (control, bounds) in items)
@@ -332,7 +375,7 @@ internal sealed class MainForm : Form
             control.Bounds = bounds;
             card.Controls.Add(control);
         }
-        Controls.Add(card);
+        _content.Controls.Add(card);
     }
 
     private static Label Caption(string text, float size, Color color, bool bold = false) => new()

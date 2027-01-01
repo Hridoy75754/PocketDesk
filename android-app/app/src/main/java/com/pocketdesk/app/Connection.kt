@@ -9,9 +9,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -99,9 +100,77 @@ class Connection(app: Application) : AndroidViewModel(app) {
         private set
     var latency by mutableStateOf<Long?>(null)
         private set
-    /** Changes on every successful connection so the text field can start clean. */
-    var session by mutableIntStateOf(0)
+    /** True from the first success until the user disconnects, across reconnects. */
+    var live by mutableStateOf(false)
         private set
+    var hosts by mutableStateOf(store.hosts())
+        private set
+
+    // The typed text lives here, so switching tabs or apps does not erase it.
+    private val sync = TextSync()
+    private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var draft by mutableStateOf(TextFieldValue())
+        private set
+    var liveTyping by mutableStateOf(settings.getBoolean("liveTyping", true))
+        private set
+    // A short wait lets the keyboard finish rewriting a word before it is sent.
+    private val syncLater = Runnable { syncNow() }
+
+    fun edit(value: TextFieldValue) {
+        val changed = value.text != draft.text
+        draft = value
+        if (changed && liveTyping) {
+            main.removeCallbacks(syncLater)
+            main.postDelayed(syncLater, 150)
+        }
+    }
+
+    /** Sends the difference between the box and what the PC already received. */
+    fun syncNow() {
+        main.removeCallbacks(syncLater)
+        if (state == State.Connected) apply(sync.flush(draft.text))
+    }
+
+    fun changeLiveTyping(on: Boolean) {
+        liveTyping = on
+        settings.edit().putBoolean("liveTyping", on).apply()
+        if (on) syncNow()
+    }
+
+    /** Empties the box without deleting anything on the PC. */
+    fun clearDraft() {
+        main.removeCallbacks(syncLater)
+        sync.reset()
+        draft = TextFieldValue()
+    }
+
+    fun enter() {
+        val text = draft.text + "\n"
+        edit(TextFieldValue(text, TextRange(text.length)))
+        if (liveTyping) syncNow()
+    }
+
+    fun backspace() {
+        if (draft.text.isEmpty()) return key("backspace")
+        val text = draft.text.dropLast(TextSync.units(draft.text).last().length)
+        edit(TextFieldValue(text, TextRange(text.length)))
+    }
+
+    /** A key that moves the PC cursor; the box can no longer be matched to the PC. */
+    fun cursorKey(name: String, ctrl: Boolean = false) {
+        if (liveTyping) syncNow()
+        clearDraft()
+        key(name, ctrl)
+    }
+
+    /** Called when the app returns to the screen: do not wait out the backoff. */
+    fun retryNow() {
+        if (!live || state != State.Connecting) return
+        val trusted = store.load() ?: return
+        main.removeCallbacksAndMessages(null)
+        open(trusted, null)
+    }
+
     var savedHost by mutableStateOf(store.load()?.host)
         private set
 
@@ -163,7 +232,7 @@ class Connection(app: Application) : AndroidViewModel(app) {
             // The certificate is pinned, so its name does not need to match the IP.
             .hostnameVerifier { _, _ -> true }
             .connectTimeout(5, TimeUnit.SECONDS)
-            .pingInterval(5, TimeUnit.SECONDS)
+            .pingInterval(15, TimeUnit.SECONDS)
             .build()
 
         val request = Request.Builder().url("https://${pc.host}:$PORT/ws").build()
@@ -186,12 +255,16 @@ class Connection(app: Application) : AndroidViewModel(app) {
                 val json = runCatching { JSONObject(text) }.getOrNull() ?: return@onMain
                 when (json.optString("t")) {
                     "paired" -> {
+                        remember(pc.host)
                         val trusted = pc.copy(deviceId = json.getString("deviceId"), token = json.getString("token"))
                         store.save(trusted)
                         savedHost = trusted.host
                         connected()
                     }
-                    "welcome" -> connected()
+                    "welcome" -> {
+                        remember(pc.host)
+                        connected()
+                    }
                     "pong" -> latency = SystemClock.elapsedRealtime() - json.optLong("id")
                     "error" -> if (json.optString("reason") == "unauthorized") {
                         forget()
@@ -213,8 +286,9 @@ class Connection(app: Application) : AndroidViewModel(app) {
         pendingX = 0f
         pendingY = 0f
         message = ""
-        session++
+        live = true
         state = State.Connected
+        if (liveTyping) syncNow()
         main.removeCallbacks(pinger)
         main.post(pinger)
     }
@@ -230,6 +304,7 @@ class Connection(app: Application) : AndroidViewModel(app) {
         val mine = ++attempt
         socket?.cancel()
         if (trusted == null) {
+            live = false
             state = State.Idle
             message = "সংযোগ হয়নি।"
             return
@@ -242,6 +317,7 @@ class Connection(app: Application) : AndroidViewModel(app) {
 
     fun disconnect() {
         stopMic()
+        live = false
         attempt++
         main.removeCallbacksAndMessages(null)
         socket?.close(1000, null)
@@ -255,6 +331,11 @@ class Connection(app: Application) : AndroidViewModel(app) {
         disconnect()
         store.clear()
         savedHost = null
+    }
+
+    private fun remember(host: String) {
+        store.remember(host)
+        hosts = store.hosts()
     }
 
     private fun send(json: JSONObject) {

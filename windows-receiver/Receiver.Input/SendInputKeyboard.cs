@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Receiver.Core;
 
 namespace Receiver.Input;
@@ -12,9 +13,41 @@ public sealed class SendInputKeyboard : IKeyboardInput
     private const uint Extended = 0x0001, Up = 0x0002, Unicode = 0x0004;
     private const ushort Shift = 0x10, Control = 0x11;
 
-    public void Text(string text) => Native.Send(BuildText(text));
+    // Some apps (Windows 11 Notepad among them) lose or reorder characters that
+    // arrive in one burst, so text goes in one character at a time with a pause.
+    [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint milliseconds);
+    private static bool _fineTimer;
 
-    public void Press(Key key, KeyMods mods) => Native.Send(BuildKey(key, mods));
+    public void Text(string text)
+    {
+        var inputs = BuildText(text);
+        var start = 0;
+        while (start < inputs.Length)
+        {
+            // Down and up of one character; four events keep a surrogate pair together.
+            var length = char.IsHighSurrogate((char)inputs[start].Data.Keyboard.Scan) ? 4 : 2;
+            length = Math.Min(length, inputs.Length - start);
+            Native.Send(inputs[start..(start + length)]);
+            start += length;
+            Pause();
+        }
+    }
+
+    public void Press(Key key, KeyMods mods)
+    {
+        Native.Send(BuildKey(key, mods));
+        Pause();
+    }
+
+    private static void Pause()
+    {
+        if (!_fineTimer)
+        {
+            _ = timeBeginPeriod(1);
+            _fineTimer = true;
+        }
+        Thread.Sleep(3);
+    }
 
     public static Native.Input[] BuildText(string text)
     {

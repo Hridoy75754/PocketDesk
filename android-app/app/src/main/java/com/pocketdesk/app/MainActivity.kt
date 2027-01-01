@@ -1,6 +1,9 @@
 package com.pocketdesk.app
 
 import android.os.Bundle
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.height
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -29,7 +32,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -54,7 +56,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 
 private val colors = darkColorScheme(
@@ -73,6 +74,11 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         connection.stopMic()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        connection.retryNow()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,7 +127,7 @@ private fun App(connection: Connection) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Header(connection, connected, preview) {
+        Header(connection, connected, preview || (connection.live && !connected)) {
             if (preview) preview = false else connection.disconnect()
         }
         update?.let { version ->
@@ -132,7 +138,7 @@ private fun App(connection: Connection) {
         }
         if (connection.message.isNotEmpty()) Text(connection.message)
 
-        if (connected || preview) {
+        if (connected || preview || connection.live) {
             Tabs(tab) { tab = it }
             Column(Modifier.weight(1f)) {
                 if (tab == 0) {
@@ -169,7 +175,7 @@ private fun App(connection: Connection) {
 }
 
 @Composable
-private fun Header(connection: Connection, connected: Boolean, preview: Boolean, onClose: () -> Unit) {
+private fun Header(connection: Connection, connected: Boolean, closable: Boolean, onClose: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("PocketDesk", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -179,14 +185,15 @@ private fun Header(connection: Connection, connected: Boolean, preview: Boolean,
                     when {
                         connected -> "কানেক্টেড" + (connection.latency?.let { " • $it ms" } ?: "") +
                             (if (connection.micOn) " • 🎤 মাইক চালু" else "")
-                        preview -> "প্রিভিউ, PC-তে কিছু যাবে না"
+                        connection.live -> "আবার কানেক্ট হচ্ছে…"
+                        closable -> "প্রিভিউ, PC-তে কিছু যাবে না"
                         else -> "কানেক্ট নেই"
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
-        if (connected || preview) TextButton(onClick = onClose) { Text(if (preview) "বন্ধ" else "Disconnect") }
+        if (connected || closable) TextButton(onClick = onClose) { Text(if (connected || connection.live) "Disconnect" else "বন্ধ") }
     }
 }
 
@@ -216,14 +223,20 @@ private fun Tabs(selected: Int, onSelect: (Int) -> Unit) {
 private fun Find(connection: Connection) {
     var host by rememberSaveable { mutableStateOf(connection.savedHost ?: "") }
     Text("Wi-Fi: ফোন ও PC একই network-এ রাখুন।\nUSB: cable লাগিয়ে USB tethering চালু করুন।")
+    var focused by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = host,
         onValueChange = { host = it.trim() },
         label = { Text("PC-র IP, যেমন 192.168.0.105") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
     )
+    if (focused) {
+        connection.hosts.forEach { saved ->
+            FilledTonalButton(onClick = { host = saved }, modifier = Modifier.fillMaxWidth()) { Text(saved) }
+        }
+    }
     Button(onClick = { connection.find(host) }, enabled = host.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
         Text("কানেক্ট")
     }
@@ -253,30 +266,21 @@ private fun Verify(connection: Connection, state: State.Verify) {
 
 @Composable
 private fun Typing(connection: Connection) {
-    var field by remember { mutableStateOf(TextFieldValue()) }
-    val sync = remember { TextSync() }
-
-    LaunchedEffect(connection.session) {
-        sync.reset()
-        field = TextFieldValue()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Switch(checked = connection.liveTyping, onCheckedChange = connection::changeLiveTyping)
+        Text(if (connection.liveTyping) "লাইভ টাইপিং" else "লিখে \"পাঠান\" চাপুন", Modifier.weight(1f))
+        TextButton(onClick = connection::clearDraft) { Text("বক্স খালি") }
     }
-
-    // Start a fresh buffer before a PC key, because the PC cursor may move.
-    fun press(key: String, ctrl: Boolean = false) {
-        sync.reset()
-        field = TextFieldValue()
-        connection.key(key, ctrl)
-    }
-
+    // Fixed height: long text scrolls inside the box and stays editable.
     OutlinedTextField(
-        value = field,
-        onValueChange = {
-            field = it
-            connection.apply(sync.flush(it.text))
-        },
+        value = connection.draft,
+        onValueChange = connection::edit,
         label = { Text("এখানে লিখুন বা mic চাপুন") },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+        modifier = Modifier.fillMaxWidth().height(220.dp),
     )
+    if (!connection.liveTyping) {
+        Button(onClick = connection::syncNow, modifier = Modifier.fillMaxWidth()) { Text("পাঠান") }
+    }
 
     @Composable
     fun Keys(vararg keys: Pair<String, () -> Unit>) {
@@ -286,7 +290,10 @@ private fun Typing(connection: Connection) {
             }
         }
     }
-    Keys("Enter" to { press("enter") }, "⌫" to { press("backspace") })
-    Keys("←" to { press("left") }, "↑" to { press("up") }, "↓" to { press("down") }, "→" to { press("right") })
-    Keys("Copy" to { press("c", true) }, "Paste" to { press("v", true) })
+    Keys("Enter" to connection::enter, "⌫" to connection::backspace)
+    Keys(
+        "←" to { connection.cursorKey("left") }, "↑" to { connection.cursorKey("up") },
+        "↓" to { connection.cursorKey("down") }, "→" to { connection.cursorKey("right") },
+    )
+    Keys("Copy" to { connection.key("c", true) }, "Paste" to { connection.cursorKey("v", true) })
 }
