@@ -1,6 +1,14 @@
 package com.pocketdesk.app
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -80,6 +88,24 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun App(connection: Connection) {
+    val context = LocalContext.current
+    var update by rememberSaveable { mutableStateOf<String?>(null) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val version = update
+        if (granted && version != null) notifyUpdate(context, version)
+    }
+    LaunchedEffect(Unit) {
+        val found = withContext(Dispatchers.IO) { findUpdate(context) } ?: return@LaunchedEffect
+        update = found
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            notifyUpdate(context, found)
+        }
+    }
+
     var tab by rememberSaveable { mutableStateOf(0) }
     var preview by rememberSaveable { mutableStateOf(false) }
     val state = connection.state
@@ -97,6 +123,12 @@ private fun App(connection: Connection) {
     ) {
         Header(connection, connected, preview) {
             if (preview) preview = false else connection.disconnect()
+        }
+        update?.let { version ->
+            Button(
+                onClick = { runCatching { context.startActivity(downloadPage()) } },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("নতুন আপডেট $version এসেছে। ডাউনলোড করুন") }
         }
         if (connection.message.isNotEmpty()) Text(connection.message)
 
