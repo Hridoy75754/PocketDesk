@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -29,8 +30,8 @@ internal sealed class MainForm : Form
     private readonly Button _toggle = Action("বন্ধ করুন");
     private readonly CheckBox _cable = new()
     {
-        Text = "ফোনের মাইক VB-CABLE-এ পাঠান (থাকলে)",
-        Checked = true, ForeColor = Muted, AutoSize = true,
+        Text = "পরীক্ষা: মাইকের শব্দ speaker-এ শোনান",
+        Checked = false, ForeColor = Muted, AutoSize = true,
     };
     private readonly System.Windows.Forms.Timer _clock = new() { Interval = 1000 };
     private readonly NotifyIcon _tray = new();
@@ -269,14 +270,45 @@ internal sealed class MainForm : Form
             : found[0].Name + (found.Count > 1 ? "  |  অন্য: " + string.Join(", ", found.Skip(1).Take(2).Select(f => f.Ip)) : "");
     }
 
-    private IAudioSink? OpenSpeaker()
+    /// <summary>
+    /// The phone voice goes only into VB-CABLE. Playing it on the speakers would
+    /// be heard as a double voice, so that happens only when the test box is ticked.
+    /// </summary>
+    private IAudioSink OpenSpeaker()
     {
-        var cable = _cable.Checked ? WaveOutSink.FindVirtualCable() : null;
-        var sink = WaveOutSink.Open(cable);
-        Log(sink is null ? "Audio device খোলা যায়নি।"
-            : cable is null ? "ফোনের মাইক speaker-এ বাজছে।"
-            : "মাইক VB-CABLE-এ যাচ্ছে। অ্যাপে 'CABLE Output' বেছে নিন।");
-        return sink;
+        if (_cable.Checked)
+        {
+            Log("পরীক্ষা চলছে: মাইক speaker-এ বাজছে।");
+            return (IAudioSink?)WaveOutSink.Open(null) ?? new SilentSink();
+        }
+        if (WaveOutSink.FindVirtualCable() is { } device && WaveOutSink.Open(device) is { } sink)
+        {
+            Log("মাইক চালু। Zoom বা অন্য অ্যাপে 'CABLE Output' বেছে নিন।");
+            return sink;
+        }
+        Log("VB-CABLE পাওয়া যায়নি, তাই মাইক কাজ করবে না।");
+        OfferCable();
+        return new SilentSink();
+    }
+
+    private void OfferCable()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(() =>
+        {
+            Restore();
+            var answer = MessageBox.Show(this,
+                "ফোনকে মাইক্রোফোন বানাতে VB-CABLE লাগবে।\nDownload page খুলবেন? Install করে PC restart দিন।",
+                "PocketDesk", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (answer == DialogResult.Yes)
+                Process.Start(new ProcessStartInfo("https://vb-audio.com/Cable/") { UseShellExecute = true });
+        });
+    }
+
+    private sealed class SilentSink : IAudioSink
+    {
+        public void Write(byte[] pcm) { }
+        public void Dispose() { }
     }
 
     private void Log(string message)

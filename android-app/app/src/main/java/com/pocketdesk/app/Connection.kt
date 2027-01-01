@@ -2,6 +2,8 @@ package com.pocketdesk.app
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -79,6 +81,12 @@ class Connection(app: Application) : AndroidViewModel(app) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var socket: WebSocket? = null
     private val mic = Mic()
+    // Wi-Fi power saving causes gaps in live audio.
+    private val micWifi = (app.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+        .createWifiLock(
+            if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+            "pocketdesk:mic",
+        ).apply { setReferenceCounted(false) }
     var micOn by mutableStateOf(false)
         private set
     private var attempt = 0
@@ -214,6 +222,7 @@ class Connection(app: Application) : AndroidViewModel(app) {
     /** Reconnects to a trusted PC with exponential backoff. */
     private fun lost() {
         mic.stop()
+        micWifi.release()
         micOn = false
         main.removeCallbacks(pinger)
         latency = null
@@ -296,12 +305,13 @@ class Connection(app: Application) : AndroidViewModel(app) {
             // Drop audio instead of queueing it when the network is slow.
             if (target.queueSize() < 32_000) target.send(frame.toByteString())
         }
-        if (!micOn) message = "মাইক চালু করা যায়নি।"
+        if (micOn) micWifi.acquire() else message = "মাইক চালু করা যায়নি।"
     }
 
     fun stopMic() {
         if (!micOn) return
         mic.stop()
+        micWifi.release()
         micOn = false
         send(JSONObject().put("t", "mic").put("on", false))
     }

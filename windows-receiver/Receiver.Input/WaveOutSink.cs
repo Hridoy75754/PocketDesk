@@ -11,7 +11,8 @@ public sealed class WaveOutSink : IAudioSink
 {
     private const uint Mapper = uint.MaxValue;
     private const uint Done = 1;
-    private const int MaxQueued = 10; // about 200 ms; drop beyond this to limit delay
+    private const int MaxQueued = 12; // about 240 ms; drop beyond this to limit delay
+    private const int Cushion = 3; // 60 ms of silence absorbs uneven Wi-Fi arrival
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Format
@@ -81,7 +82,15 @@ public sealed class WaveOutSink : IAudioSink
         while (_queued.TryPeek(out var first) && (Marshal.PtrToStructure<Header>(first).Flags & Done) != 0)
             Free(_queued.Dequeue());
         if (_queued.Count >= MaxQueued) return;
+        if (_queued.Count == 0)
+        {
+            for (var i = 0; i < Cushion; i++) Enqueue(new byte[pcm.Length]);
+        }
+        Enqueue(pcm);
+    }
 
+    private void Enqueue(byte[] pcm)
+    {
         var headerSize = Marshal.SizeOf<Header>();
         var block = Marshal.AllocHGlobal(headerSize + pcm.Length);
         Marshal.Copy(pcm, 0, block + headerSize, pcm.Length);
